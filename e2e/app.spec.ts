@@ -808,3 +808,27 @@ test("export: a whole table, a query result, replace, cancel", async ({ page }) 
   expect(readdirSync(dir).sort()).toEqual(["customers.csv", "people.sql"]);
   rmSync(dir, { recursive: true });
 });
+
+test("table tabs: cancel a slow page load, keeping the rows from before", async ({ page }) => {
+  await open(page);
+  await connect(page);
+  await page.locator(".tree-row", { hasText: "customers" }).click();
+  await expect(pane(page).locator(".results-foot")).toContainText("Rows 1–100");
+  // a condition that makes the next load slow (3 s for every row it checks)
+  await pane(page).getByRole("button", { name: "Filter" }).click();
+  await pane(page).getByLabel("Raw WHERE condition").fill("pg_sleep(3) is not null");
+  await pane(page).getByLabel("Raw WHERE condition").press("Enter");
+  await pane(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(pane(page).locator(".results-foot")).toContainText("Cancelled: showing the rows from before");
+  await expect(pane(page).locator(".results-foot")).toContainText("Rows 1–100");
+  await expect(pane(page).locator(".error-panel")).toHaveCount(0);
+  // stopped on the server, not just in the app
+  const [conn] = await api<{ id: string }[]>("connections_list");
+  const active = () =>
+    api<{ results: { rows: string[][] }[] }>("run_query", {
+      id: conn.id,
+      queryId: "check",
+      sql: "select count(*) from pg_stat_activity where query like '%pg_sleep(3)%' and state = 'active' and pid <> pg_backend_pid()",
+    }).then((o) => o.results[0].rows[0][0]);
+  await expect.poll(active, { timeout: 3000 }).toBe("0");
+});

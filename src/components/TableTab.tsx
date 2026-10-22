@@ -8,6 +8,7 @@ import {
   Filter as FilterIcon,
   Plus,
   RefreshCw,
+  Square,
   SquareTerminal,
   Table,
   X,
@@ -60,6 +61,12 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [count, setCount] = useState<number | null>(null);
   const [counting, setCounting] = useState(false);
+  // a load the user stopped: the rows shown are still the ones from before
+  const [cancelled, setCancelled] = useState(false);
+  const userCancelled = useRef<string | null>(null);
+  // what the rows shown were loaded with, to go back to it on cancel without loading again
+  const loadedWith = useRef<{ key: string; offset: number; sort: TableQuery["sort"]; applied: { filters: Filter[]; where: string } } | null>(null);
+  const skipLoad = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
   // restored tabs load nothing until they are first shown
   const [shown, setShown] = useState(active);
@@ -133,18 +140,29 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
 
   useEffect(() => {
     if (!shown || !connected || tab.view !== "data") return;
+    const q = query();
+    const key = JSON.stringify(q);
+    // back to the rows already shown after a cancel: nothing to load
+    if (skipLoad.current === key) {
+      skipLoad.current = null;
+      return;
+    }
     let stale = false;
     const id = newId();
     queryId.current = id;
+    userCancelled.current = null;
+    setCancelled(false);
     setLoading(true);
     api
-      .tableRows(tab.connId, id, query())
+      .tableRows(tab.connId, id, q)
       .then((d) => {
         if (stale) return;
+        loadedWith.current = { key, offset: q.offset, sort: q.sort, applied: { filters: q.filters ?? [], where: q.whereRaw ?? "" } };
         setData(d);
         setError(null);
       })
-      .catch((e) => !stale && setError(toAppError(e)))
+      // stopped by the user: not an error, the old rows stay
+      .catch((e) => !stale && userCancelled.current !== id && setError(toAppError(e)))
       .finally(() => !stale && setLoading(false));
     return () => {
       stale = true;
@@ -207,6 +225,31 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
       setOffset(0);
       setSort((s) => (s?.column !== column ? { column, desc: false } : s.desc ? null : { column, desc: true }));
     });
+
+  /** Stops the page being loaded, on the server too; the rows from before stay. */
+  const cancelLoad = () => {
+    const id = queryId.current;
+    if (!loading || !id) return;
+    userCancelled.current = id;
+    void api.cancel(id).catch(() => {});
+    setLoading(false);
+    setCancelled(true);
+    const before = loadedWith.current;
+    if (before) {
+      // the page, sort and filters of the rows shown, so the footer and paging match them
+      skipLoad.current = before.key;
+      setOffset(before.offset);
+      setSort(before.sort);
+      setApplied(before.applied);
+    }
+  };
+
+  const cancelCount = () => {
+    if (!countId.current) return;
+    void api.cancel(countId.current).catch(() => {});
+    countId.current = null;
+    setCounting(false);
+  };
 
   const runCount = async () => {
     const id = newId();
@@ -295,6 +338,11 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
         >
           <SquareTerminal size={15} />
         </button>
+        {loading && tab.view === "data" && (
+          <button type="button" className="btn small danger" onClick={cancelLoad} title="Stop loading (the query stops on the server too)">
+            <Square size={11} fill="currentColor" /> Cancel
+          </button>
+        )}
         <button type="button" className="icon-btn" title={`Refresh (${MOD} R)`} onClick={() => guard(() => { setStructure(null); setReload((n) => n + 1); })}>
           <RefreshCw size={15} className={loading ? "spin" : ""} />
         </button>
@@ -416,11 +464,17 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
                 <span className="muted"> of ~{formatCount(estimate)}</span>
               ) : null}
             </span>
-            {total === null && (
-              <button type="button" className="btn ghost small" onClick={() => void runCount()} disabled={counting} title={filtered ? "Count matching rows" : "Exact row count"}>
-                {counting ? <Spinner size={11} /> : null} Count
-              </button>
-            )}
+            {total === null &&
+              (counting ? (
+                <button type="button" className="btn ghost small" onClick={cancelCount} title="Stop counting (the query stops on the server too)">
+                  <Spinner size={11} /> Cancel count
+                </button>
+              ) : (
+                <button type="button" className="btn ghost small" onClick={() => void runCount()} title={filtered ? "Count matching rows" : "Exact row count"}>
+                  Count
+                </button>
+              ))}
+            {cancelled && <span className="warn">Cancelled: showing the rows from before</span>}
             <span className="muted">{formatDuration(data.durationMs)}</span>
             <div className="spacer" />
             <span className="muted small kbd-hint">
@@ -440,7 +494,21 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
       )}
       {connected && tab.view === "data" && !data && !error && (
         <div className="center-msg">
-          <Spinner /> Loading…
+          {cancelled ? (
+            <>
+              Loading cancelled
+              <button type="button" className="btn small" onClick={() => setReload((n) => n + 1)}>
+                Load again
+              </button>
+            </>
+          ) : (
+            <>
+              <Spinner /> Loading…
+              <button type="button" className="btn small" onClick={cancelLoad}>
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       )}
       {connected && tab.view === "structure" &&
