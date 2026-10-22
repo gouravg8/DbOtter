@@ -1,5 +1,5 @@
 import { Plus, SquareTerminal } from "lucide-react";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { Kbd } from "./components/ui";
 import { StatusBar, TabBar, Toasts } from "./components/Chrome";
 import { CommandPalette } from "./components/CommandPalette";
@@ -174,17 +174,70 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
+/** How far the eyes and nose move inside the face, in its 24-unit drawing. */
+const LOOK = 2;
+
+/** The welcome face: its eyes and nose turn toward the mouse, and it blinks now and then.
+ * Still when the system asks for reduced motion. */
+function LookingFace() {
+  const ref = useRef<SVGSVGElement>(null);
+  const [look, setLook] = useState({ x: 0, y: 0 });
+  const [blink, setBlink] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const move = (e: MouseEvent) => {
+      const r = ref.current?.getBoundingClientRect();
+      if (!r) return;
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height / 2);
+      const d = Math.hypot(dx, dy);
+      // full turn from ~160px away; closer, a smaller one, so it doesn't jitter over the face
+      const k = d ? (LOOK * Math.min(1, d / 160)) / d : 0;
+      setLook({ x: dx * k, y: dy * k });
+    };
+    const away = () => setLook({ x: 0, y: 0 });
+    window.addEventListener("mousemove", move);
+    document.documentElement.addEventListener("mouseleave", away);
+    let next = 0;
+    let open = 0;
+    const schedule = () => {
+      next = window.setTimeout(
+        () => {
+          setBlink(true);
+          open = window.setTimeout(() => setBlink(false), 140);
+          schedule();
+        },
+        2500 + Math.random() * 3500,
+      );
+    };
+    schedule();
+    return () => {
+      window.removeEventListener("mousemove", move);
+      document.documentElement.removeEventListener("mouseleave", away);
+      clearTimeout(next);
+      clearTimeout(open);
+    };
+  }, []);
+  return (
+    <svg ref={ref} viewBox="0 0 24 24" width="44" height="44" aria-hidden>
+      <circle cx="12" cy="12" r="10" fill="var(--accent)" />
+      <g className="face-features" style={{ transform: `translate(${look.x}px, ${look.y}px)` }}>
+        <g className={`face-eyes ${blink ? "blink" : ""}`}>
+          <circle cx="9" cy="10.5" r="1.4" fill="var(--accent-fg)" />
+          <circle cx="15" cy="10.5" r="1.4" fill="var(--accent-fg)" />
+        </g>
+        <ellipse cx="12" cy="14.2" rx="2.2" ry="1.5" fill="var(--accent-fg)" />
+      </g>
+    </svg>
+  );
+}
+
 function Welcome() {
   const hasConnections = useApp((s) => s.connections.length > 0);
   const { openQueryTab, setDialog } = useApp.getState();
   return (
     <div className="welcome">
-      <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden>
-        <circle cx="12" cy="12" r="10" fill="var(--accent)" />
-        <circle cx="9" cy="10.5" r="1.4" fill="var(--accent-fg)" />
-        <circle cx="15" cy="10.5" r="1.4" fill="var(--accent-fg)" />
-        <ellipse cx="12" cy="14.2" rx="2.2" ry="1.5" fill="var(--accent-fg)" />
-      </svg>
+      <LookingFace />
       <h1>DbOtter</h1>
       <p className="muted">A fast, keyboard-first client for PostgreSQL, MySQL / MariaDB and SQLite.</p>
       <div className="welcome-actions">

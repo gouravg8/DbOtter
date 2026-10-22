@@ -2364,3 +2364,18 @@ input.switch:focus-visible {
   margin: 0 4px 0 6px;
   background: var(--bg);
 }
+
+/* ---------- welcome face ---------- */
+
+/* the eyes and nose glide toward the mouse; the eyes blink */
+.face-features {
+  transition: transform 0.18s ease-out;
+}
+.face-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.07s ease-in-out;
+}
+.face-eyes.blink {
+  transform: scaleY(0.1);
+}
