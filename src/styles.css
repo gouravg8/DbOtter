@@ -2049,6 +2049,15 @@ pre.crash {
   background: color-mix(in srgb, var(--warning) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--warning);
 }
+.grid-row.deleted .grid-cell {
+  color: var(--muted);
+  text-decoration: line-through;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.grid-row.deleted .grid-gutter {
+  color: var(--danger);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
 .grid-cell.editing {
   padding: 0;
   overflow: visible;

@@ -273,17 +273,20 @@ pub struct Sort {
 }
 
 /// One row changed in the grid: the values that find it (its primary key, as loaded) and
-/// the new values, `None` for NULL.
-#[derive(Debug, Clone, Deserialize)]
+/// the new values, `None` for NULL; or, with `delete`, the row is deleted.
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct RowEdit {
     pub key: Vec<(String, Option<String>)>,
+    #[serde(default)]
     pub set: Vec<(String, Option<String>)>,
+    #[serde(default)]
+    pub delete: bool,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EditResult {
-    /// The UPDATE statements, in order (for review, or as run).
+    /// The UPDATE / DELETE statements, in order (for review, or as run).
     pub statements: Vec<String>,
     /// Rows saved; 0 for a dry run.
     pub saved: usize,

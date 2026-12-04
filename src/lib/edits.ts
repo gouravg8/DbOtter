@@ -39,17 +39,36 @@ export function editability(resultColumns: string[], table: ColumnInfo[], select
   return { ok: true, pk, editable };
 }
 
-/** The changed rows, one edit each, in row order. */
-export function buildEdits(columns: string[], rows: Cell[][], pk: string[], pending: Pending): RowEdit[] {
+/** Row indexes marked for deletion. */
+export type Deleted = ReadonlySet<number>;
+
+/** The changed and deleted rows, one edit each, in row order. */
+export function buildEdits(columns: string[], rows: Cell[][], pk: string[], pending: Pending, deleted: Deleted = new Set()): RowEdit[] {
   const byRow = new Map<number, [string, Cell][]>();
+  for (const r of deleted) byRow.set(r, []);
   for (const [k, v] of Object.entries(pending)) {
     const [r, c] = k.split(":").map(Number);
+    // the row goes: its changes don't matter
+    if (deleted.has(r)) continue;
     if (!byRow.has(r)) byRow.set(r, []);
     byRow.get(r)!.push([columns[c], v]);
   }
+  const key = (r: number) => pk.map((k): [string, Cell] => [k, rows[r][columns.indexOf(k)]]);
   return [...byRow.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([r, set]) => ({ key: pk.map((k): [string, Cell] => [k, rows[r][columns.indexOf(k)]]), set }));
+    .map(([r, set]) => (deleted.has(r) ? { key: key(r), set: [], delete: true } : { key: key(r), set }));
+}
+
+/** `rows` as saved: pending values in, deleted rows out. */
+export function afterSave(rows: Cell[][], pending: Pending, deleted: Deleted): Cell[][] {
+  const out = withPending(rows, pending);
+  return deleted.size ? out.filter((_, r) => !deleted.has(r)) : out;
+}
+
+/** `pending` without the cells of `rows`. */
+export function withoutRows(pending: Pending, rows: Iterable<number>): Pending {
+  const drop = new Set([...rows].map(String));
+  return Object.fromEntries(Object.entries(pending).filter(([k]) => !drop.has(k.split(":")[0])));
 }
 
 /** `rows` with the pending values in (after saving). */

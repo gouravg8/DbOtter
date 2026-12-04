@@ -1,8 +1,8 @@
-/** Edited grid cells: kept per tab until reviewed and saved in one transaction, or discarded. */
+/** Edited grid cells and deleted rows: kept per tab until reviewed and saved in one transaction, or discarded. */
 import { CircleAlert, Copy, Save, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, newId, toAppError, type AppError, type Cell } from "../lib/api";
-import { buildEdits, cellKey, changedRows, type Editability, type Pending } from "../lib/edits";
+import { buildEdits, cellKey, changedRows, withoutRows, type Deleted, type Editability, type Pending } from "../lib/edits";
 import { formatCount } from "../lib/format";
 import { useApp } from "../lib/store";
 import { Modal, Spinner, copyText } from "./ui";
@@ -21,13 +21,26 @@ export function useEdits(o: {
   /** New rows (another page, a new result): their changes are dropped. */
   resetKey: unknown;
   /** Saved: the owner shows the new values (reload, or patch its rows). */
-  onSaved: (pending: Pending) => void;
+  onSaved: (pending: Pending, deleted: Deleted) => void;
 }) {
   const { tabId, connId, target, columns, rows, info, onSaved } = o;
   const [pending, setPending] = useState<Pending>({});
-  const n = Object.keys(pending).length;
+  const [deleted, setDeleted] = useState<Deleted>(() => new Set());
+  const cells = Object.keys(pending).length;
+  const n = cells + deleted.size;
+  const discard = useCallback(() => {
+    setPending({});
+    setDeleted(new Set());
+  }, []);
+  // "2 changed values in 1 row, 3 rows to delete"
+  const summary = [
+    cells ? `${plural(cells, "changed value")} in ${plural(changedRows(pending), "row")}` : "",
+    deleted.size ? `${plural(deleted.size, "row")} to delete` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
-  useEffect(() => setPending({}), [o.resetKey]);
+  useEffect(discard, [o.resetKey, discard]);
   // closing the tab asks first
   useEffect(() => useApp.getState().setUnsaved(tabId, n), [tabId, n]);
   useEffect(() => () => useApp.getState().setUnsaved(tabId, 0), [tabId]);
@@ -44,6 +57,19 @@ export function useEdits(o: {
     [rows],
   );
 
+  /** Marks the rows for deletion, or, when they all are already, unmarks them. */
+  const onDeleteRows = useCallback(
+    (rs: number[]) => {
+      const all = rs.every((r) => deleted.has(r));
+      const next = new Set(deleted);
+      for (const r of rs) all ? next.delete(r) : next.add(r);
+      setDeleted(next);
+      // a deleted row's changed values go with it
+      if (!all) setPending((p) => withoutRows(p, rs));
+    },
+    [deleted],
+  );
+
   /** Runs `action` (paging, sorting, a new run…) once unsaved changes are saved or let go. */
   const guard = useCallback(
     (action: () => void) => {
@@ -51,21 +77,21 @@ export function useEdits(o: {
       useApp.getState().setDialog({
         kind: "confirm",
         title: "Discard unsaved changes?",
-        body: `${plural(n, "changed value")} in ${plural(changedRows(pending), "row")} haven't been saved.`,
+        body: `Not saved yet: ${summary}.`,
         action: "Discard changes",
         onConfirm: () => {
-          setPending({});
+          discard();
           action();
         },
       });
     },
-    [n, pending],
+    [n, summary, discard],
   );
 
   const review = async () => {
     if (!connId || !target || !info?.ok) return;
     const { toast, setDialog } = useApp.getState();
-    const edits = buildEdits(columns, rows, info.pk, pending);
+    const edits = buildEdits(columns, rows, info.pk, pending, deleted);
     const base = { id: connId, schema: target.schema, table: target.table, edits };
     try {
       const { statements } = await api.applyEdits({ ...base, queryId: newId(), dryRun: true });
@@ -76,8 +102,8 @@ export function useEdits(o: {
         statements,
         onSave: async (queryId) => {
           const out = await api.applyEdits({ ...base, queryId });
-          setPending({});
-          onSaved(pending);
+          discard();
+          onSaved(pending, deleted);
           toast(`Saved ${plural(out.saved, "row")} in ${target.table}`);
         },
       });
@@ -89,10 +115,10 @@ export function useEdits(o: {
   const bar = n ? (
     <div className="edit-bar" role="status">
       <span>
-        <b>{plural(n, "changed value")}</b> in {plural(changedRows(pending), "row")}, not saved yet
+        <b>{summary}</b>, not saved yet
       </span>
       <div className="spacer" />
-      <button type="button" className="btn small" onClick={() => setPending({})}>
+      <button type="button" className="btn small" onClick={discard}>
         <Undo2 size={13} /> Discard
       </button>
       <button type="button" className="btn small primary" onClick={() => void review()}>
@@ -103,7 +129,9 @@ export function useEdits(o: {
 
   return {
     pending,
+    deleted,
     onEdit: info?.ok ? onEdit : undefined,
+    onDeleteRows: info?.ok ? onDeleteRows : undefined,
     editable: info?.ok ? info.editable : undefined,
     readOnlyReason: info && !info.ok ? info.reason : undefined,
     bar,
@@ -111,7 +139,7 @@ export function useEdits(o: {
   };
 }
 
-/** The UPDATEs about to run; Save runs them in one transaction. */
+/** The UPDATEs and DELETEs about to run; Save runs them in one transaction. */
 export function ReviewDialog({ connId, title, statements, onSave }: { connId: string; title: string; statements: string[]; onSave: (queryId: string) => Promise<void> }) {
   const { setDialog } = useApp.getState();
   const conn = useApp((s) => s.connections.find((c) => c.id === connId));

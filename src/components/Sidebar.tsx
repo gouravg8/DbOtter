@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import logo from "../assets/logo.png";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ConnectionConfig, RelationKind, RelationNode } from "../lib/api";
+import { api, toAppError, type ConnectionConfig, type RelationKind, type RelationNode } from "../lib/api";
+import { structureSql } from "../lib/ddl";
 import { qualified } from "../lib/dialect";
 import { fuzzyScore } from "../lib/format";
 import { MOD, useApp } from "../lib/store";
@@ -169,6 +170,15 @@ export function Sidebar() {
       { label: "New query", icon: <SquareTerminal size={14} />, onSelect: () => app.openQueryTab(row.connId, `SELECT *\nFROM ${name}\nLIMIT 100;`) },
       "divider",
       { label: "Copy name", icon: <Copy size={14} />, onSelect: () => copyText(name, "Copied name") },
+      {
+        label: "Copy structure",
+        icon: <Copy size={14} />,
+        onSelect: () =>
+          void api
+            .structure(row.connId, row.schema, row.rel.name)
+            .then((s) => copyText(structureSql(kind, row.schema, row.rel.name, row.rel.kind, s), "Copied the structure as SQL"))
+            .catch((e) => app.toast(toAppError(e).message, "error")),
+      },
     ];
   };
 

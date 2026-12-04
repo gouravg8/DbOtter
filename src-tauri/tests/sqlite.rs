@@ -609,4 +609,14 @@ async fn edits_save_all_or_nothing() {
     assert_eq!(cell(&run(&app, &id, "SELECT name FROM customers WHERE id = 3", None).await), json!("Bea \"the 50 percent off\" decoy"));
     // and the table isn't left locked
     run(&app, &id, "UPDATE log SET msg = msg", None).await;
+
+    // deleted rows: a missing one keeps the others
+    let err = edits(json!([{ "key": [["id", "4"]], "delete": true }, { "key": [["id", "999"]], "delete": true }]), false).await.unwrap_err();
+    assert_eq!(err["code"], "stale_row", "{err}");
+    assert_eq!(cell(&run(&app, &id, "SELECT count(*) FROM customers", None).await), json!("4"));
+    let both = json!([{ "key": [["id", "3"]], "set": [["name", "Bea"]] }, { "key": [["id", "4"]], "delete": true }]);
+    assert_eq!(edits(both.clone(), true).await.unwrap()["statements"][1], "DELETE FROM \"main\".\"customers\" WHERE \"id\" = '4'");
+    assert_eq!(edits(both, false).await.unwrap()["saved"], 2);
+    let out = run(&app, &id, "SELECT id, name FROM customers WHERE id >= 3 ORDER BY id", None).await;
+    assert_eq!(out["results"][0]["rows"], json!([["3", "Bea"]]));
 }

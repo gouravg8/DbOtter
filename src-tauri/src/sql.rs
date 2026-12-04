@@ -149,6 +149,16 @@ pub fn update_row(d: Dialect, schema: &str, table: &str, edit: &RowEdit) -> AppR
     Ok(format!("UPDATE {} SET {} WHERE {}", d.qualified(schema, table), set.join(", "), key_clause(d, &edit.key)?))
 }
 
+/// A row deleted in the grid: `DELETE FROM t WHERE id = '1'`.
+pub fn delete_row(d: Dialect, schema: &str, table: &str, edit: &RowEdit) -> AppResult<String> {
+    Ok(format!("DELETE FROM {} WHERE {}", d.qualified(schema, table), key_clause(d, &edit.key)?))
+}
+
+/// The statement for one row: its UPDATE, or its DELETE.
+pub fn edit_row(d: Dialect, schema: &str, table: &str, edit: &RowEdit) -> AppResult<String> {
+    if edit.delete { delete_row(d, schema, table, edit) } else { update_row(d, schema, table, edit) }
+}
+
 /// How many rows the edit's key matches (it must be exactly one).
 pub fn count_row(d: Dialect, schema: &str, table: &str, edit: &RowEdit) -> AppResult<String> {
     Ok(format!("SELECT count(*) FROM {} WHERE {}", d.qualified(schema, table), key_clause(d, &edit.key)?))
@@ -372,6 +382,7 @@ mod tests {
         let edit = RowEdit {
             key: vec![("id".into(), Some("5".into())), ("org".into(), None)],
             set: vec![("name".into(), Some("it's".into())), ("note".into(), None)],
+            delete: false,
         };
         assert_eq!(
             update_row(Postgres, "public", "users", &edit).unwrap(),
@@ -381,8 +392,16 @@ mod tests {
             count_row(Mysql, "shop", "users", &edit).unwrap(),
             "SELECT count(*) FROM `shop`.`users` WHERE `id` = '5' AND `org` IS NULL"
         );
-        assert!(update_row(Sqlite, "main", "t", &RowEdit { key: vec![], set: edit.set.clone() }).is_err());
-        assert!(update_row(Sqlite, "main", "t", &RowEdit { key: edit.key.clone(), set: vec![] }).is_err());
+        assert!(update_row(Sqlite, "main", "t", &RowEdit { key: vec![], set: edit.set.clone(), delete: false }).is_err());
+        assert!(update_row(Sqlite, "main", "t", &RowEdit { key: edit.key.clone(), set: vec![], delete: false }).is_err());
+    }
+
+    #[test]
+    fn deletes_one_row_by_its_key() {
+        let edit = RowEdit { key: vec![("id".into(), Some("5".into())), ("org".into(), None)], set: vec![], delete: true };
+        assert_eq!(edit_row(Postgres, "public", "users", &edit).unwrap(), "DELETE FROM \"public\".\"users\" WHERE \"id\" = E'5' AND \"org\" IS NULL");
+        assert_eq!(edit_row(Mysql, "shop", "users", &edit).unwrap(), "DELETE FROM `shop`.`users` WHERE `id` = '5' AND `org` IS NULL");
+        assert!(edit_row(Sqlite, "main", "t", &RowEdit { delete: true, ..Default::default() }).is_err());
     }
 
     #[test]

@@ -199,10 +199,11 @@ export interface ExportResult {
   durationMs: number;
 }
 
-/** A changed row: its primary key as loaded, and the new values. */
+/** A changed row: its primary key as loaded, and the new values; or a row to delete. */
 export interface RowEdit {
   key: [string, Cell][];
   set: [string, Cell][];
+  delete?: boolean;
 }
 
 export interface EditResult {
@@ -275,7 +276,7 @@ export const api = {
   export: (args: ExportArgs) => call<ExportResult>("export", args),
   /** Default folder for exports (Downloads, else home). */
   exportDir: () => call<string>("export_dir"),
-  /** Saves edited rows in one transaction; `dryRun` only returns the statements. */
+  /** Saves edited and deleted rows in one transaction; `dryRun` only returns the statements. */
   applyEdits: (args: { id: string; queryId: string; schema: string; table: string; edits: RowEdit[]; dryRun?: boolean }) =>
     call<EditResult>("apply_edits", args),
   /** Opens the file manager with the file selected. */

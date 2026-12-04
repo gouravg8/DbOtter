@@ -1,7 +1,7 @@
 import { Braces, CircleAlert, Copy, Download, History, Play, Sheet, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type ColumnInfo } from "../lib/api";
-import { editability, simpleSelect, withPending, type Editability } from "../lib/edits";
+import { afterSave, editability, simpleSelect, type Editability } from "../lib/edits";
 import { codeLabel } from "../lib/dialect";
 import { exportStatement } from "../lib/export";
 import { formatCount, formatDuration, toCsv, toJson } from "../lib/format";
@@ -139,10 +139,12 @@ export function QueryTab({ tab, active }: { tab: QueryTabState; active: boolean 
     info: editInfo,
     resetKey: result,
     // the saved values go into the shown result (running the query again might not be wanted)
-    onSaved: (pending) => {
+    onSaved: (pending, deleted) => {
       const out = useApp.getState().tabs.find((t) => t.id === tab.id);
       if (out?.kind !== "query" || !out.output) return;
-      const results = out.output.results.map((r, i) => (i === out.activeResult ? { ...r, rows: withPending(r.rows, pending) } : r));
+      const results = out.output.results.map((r, i) =>
+        i === out.activeResult ? { ...r, rows: afterSave(r.rows, pending, deleted), rowCount: r.rowCount - deleted.size } : r,
+      );
       updateTab(tab.id, { output: { ...out.output, results } });
     },
   });
@@ -336,6 +338,8 @@ export function QueryTab({ tab, active }: { tab: QueryTabState; active: boolean 
                 readOnlyReason={edits.readOnlyReason}
                 pending={edits.pending}
                 onEdit={edits.onEdit}
+                deleted={edits.deleted}
+                onDeleteRows={edits.onDeleteRows}
               />
             ) : (
               <div className="results-message">

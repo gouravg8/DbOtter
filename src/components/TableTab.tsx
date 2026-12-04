@@ -4,6 +4,7 @@ import {
   ChevronsLeft,
   CircleAlert,
   Columns3,
+  Copy,
   Download,
   Filter as FilterIcon,
   Plus,
@@ -26,6 +27,7 @@ import {
   type TableRows,
   type TableStructure,
 } from "../lib/api";
+import { structureSql } from "../lib/ddl";
 import { qualified } from "../lib/dialect";
 import { editability } from "../lib/edits";
 import { formatCount, formatDuration } from "../lib/format";
@@ -33,7 +35,7 @@ import { MOD, modKey, useApp, type TableTab as TableTabState } from "../lib/stor
 import { DataGrid } from "./DataGrid";
 import { useEdits } from "./Edits";
 import { StructureView } from "./StructureView";
-import { Spinner } from "./ui";
+import { Spinner, copyText } from "./ui";
 
 const OPS: FilterOp[] = ["=", "!=", "<", ">", "<=", ">=", "contains", "not contains", "starts with", "is null", "is not null"];
 const NO_VALUE = new Set<FilterOp>(["is null", "is not null"]);
@@ -319,6 +321,16 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
             <FilterIcon size={13} /> Filter{filtered ? ` · ${applied.filters.length + (applied.where ? 1 : 0)}` : ""}
           </button>
         )}
+        {tab.view === "structure" && structure && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => copyText(structureSql(session?.info?.kind ?? "postgres", tab.schema, tab.table, tab.relKind, structure), "Copied the structure as SQL")}
+            title={tab.relKind === "table" ? "Copy the CREATE TABLE statement, with its indexes" : "Copy the CREATE VIEW statement"}
+          >
+            <Copy size={13} /> Copy structure
+          </button>
+        )}
         {tab.view === "data" && (
           <button type="button" className="btn" onClick={openExport} title="Export every row to a file (CSV, JSON, SQL)">
             <Download size={13} /> Export
@@ -446,6 +458,8 @@ export function TableTab({ tab, active }: { tab: TableTabState; active: boolean 
               readOnlyReason={edits.readOnlyReason}
               pending={edits.pending}
               onEdit={edits.onEdit}
+              deleted={edits.deleted}
+              onDeleteRows={edits.onDeleteRows}
             />
           </div>
           {edits.bar}

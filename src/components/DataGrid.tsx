@@ -2,12 +2,13 @@
  * Result grid. Only the rows and columns in view are rendered, so 100k rows cost the same
  * as 100. Keyboard: arrows (or h j k l with vim keys), Shift to extend, Enter to view a
  * value, Ctrl/⌘ C or y to copy, Y to copy whole rows, gg / G, Ctrl d / u. With `onEdit`,
- * F2 (vim: i) or a double-click edits a cell; the owner keeps the changes until saved.
+ * F2 (vim: i) or a double-click edits a cell; with `onDeleteRows`, Delete marks the selected
+ * rows for deletion. The owner keeps the changes until saved.
  */
-import { ArrowDown, ArrowUp, Ban, Braces, Copy, Eye, Filter, Pencil, Rows3, Sheet, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Ban, Braces, Copy, Eye, Filter, Pencil, Rows3, Sheet, Trash2, Undo2 } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Cell } from "../lib/api";
-import { cellKey, type Pending } from "../lib/edits";
+import { cellKey, type Deleted, type Pending } from "../lib/edits";
 import { toCsv, toJson, toTsv } from "../lib/format";
 import { modKey, MOD } from "../lib/store";
 import { Modal, copyText, useMenu } from "./ui";
@@ -38,6 +39,10 @@ interface Props {
   pending?: Pending;
   /** A cell was edited (to the value it had: the owner drops the change). */
   onEdit?: (r: number, c: number, value: Cell) => void;
+  /** Rows marked for deletion, shown struck through. */
+  deleted?: Deleted;
+  /** Mark rows for deletion (or unmark them, when they all are). */
+  onDeleteRows?: (rows: number[]) => void;
 }
 
 const ROW_H = 26;
@@ -106,6 +111,8 @@ export const DataGrid = memo(function DataGrid({
   readOnlyReason,
   pending,
   onEdit,
+  deleted,
+  onDeleteRows,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [widths, setWidths] = useState<number[] | null>(null);
@@ -226,9 +233,10 @@ export const DataGrid = memo(function DataGrid({
     return pending && k in pending ? pending[k] : rows[p.r][p.c];
   };
   const canEdit = (c: number) => !!onEdit && !!editable?.[c];
+  const isDeleted = (r: number) => !!deleted?.has(r);
   /** Starts editing; false when the cell can't be edited. */
   const startEdit = (p: Pos) => {
-    if (!canEdit(p.c)) return false;
+    if (!canEdit(p.c) || isDeleted(p.r)) return false;
     const v = valueAt(p);
     if (v !== null && (v.includes("\n") || v.length > 500)) setEditDialog(p);
     else setEditing({ ...p, text: v ?? "", touched: false });
@@ -317,6 +325,12 @@ export const DataGrid = memo(function DataGrid({
       copySelection();
     } else if (vimKey && k === "Y") {
       copyRows();
+    } else if ((k === "Delete" || (k === "Backspace" && !mod)) && onDeleteRows) {
+      const sel = latestSel();
+      if (sel) {
+        e.preventDefault();
+        onDeleteRows(Array.from({ length: sel.r1 - sel.r0 + 1 }, (_, i) => sel.r0 + i));
+      }
     } else if (active && (k === "F2" || (vimKey && k === "i")) && onEdit) {
       e.preventDefault();
       startEdit(active);
@@ -345,7 +359,17 @@ export const DataGrid = memo(function DataGrid({
     const value = rows[p.r][p.c];
     const col = columns[p.c].name;
     const changed = !!pending && cellKey(p.r, p.c) in pending;
-    const editItems = !onEdit
+    const selRows = Array.from({ length: s.r1 - s.r0 + 1 }, (_, i) => s.r0 + i);
+    const nRows = selRows.length === 1 ? "row" : `${selRows.length} rows`;
+    const deleteItems = onDeleteRows
+      ? [
+          selRows.every(isDeleted)
+            ? { label: `Undo delete ${nRows}`, icon: <Undo2 size={14} />, hint: "Delete", onSelect: () => onDeleteRows(selRows) }
+            : { label: `Delete ${nRows}`, icon: <Trash2 size={14} />, hint: "Delete", danger: true, onSelect: () => onDeleteRows(selRows) },
+          "divider" as const,
+        ]
+      : [];
+    const editItems = !onEdit || isDeleted(p.r)
       ? []
       : canEdit(p.c)
         ? [
@@ -357,6 +381,7 @@ export const DataGrid = memo(function DataGrid({
         : [{ label: readOnlyReason ? `Can't edit: ${readOnlyReason}` : "This column can't be edited", icon: <Pencil size={14} />, disabled: true, onSelect: () => {} }, "divider" as const];
     menu.open(e.clientX, e.clientY, [
       ...editItems,
+      ...deleteItems,
       { label: "Copy value", icon: <Copy size={14} />, hint: `${MOD} C`, onSelect: () => copyText(value ?? "", "Copied value") },
       { label: "View value", icon: <Eye size={14} />, hint: "Enter", onSelect: () => setViewer(p) },
       "divider",
@@ -463,12 +488,13 @@ export const DataGrid = memo(function DataGrid({
             return (
               <div
                 key={r}
-                className={`grid-row ${r % 2 ? "odd" : ""}`}
+                className={`grid-row ${r % 2 ? "odd" : ""} ${isDeleted(r) ? "deleted" : ""}`}
                 style={{ top: r * ROW_H, width: gutter + totalW }}
               >
                 <div
                   className={`grid-gutter ${rowSel ? "in-sel" : ""}`}
                   style={{ width: gutter }}
+                  title={isDeleted(r) ? "Deleted when you save (Delete again to undo)" : undefined}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     ref.current?.focus({ preventScroll: true });

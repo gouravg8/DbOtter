@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ColumnInfo } from "./api.ts";
-import { buildEdits, changedRows, editability, simpleSelect, withPending } from "./edits.ts";
+import { afterSave, buildEdits, changedRows, editability, simpleSelect, withoutRows, withPending } from "./edits.ts";
 
 const col = (name: string, extra: Partial<ColumnInfo> = {}): ColumnInfo => ({
   name,
@@ -73,4 +73,24 @@ test("queries whose rows are one table's rows", () => {
   ]) {
     assert.equal(simpleSelect(sql), null, sql);
   }
+});
+
+test("deleted rows: a DELETE each, their changed cells dropped", () => {
+  const columns = ["id", "name"];
+  const rows = [
+    ["1", "a"],
+    ["2", "b"],
+    ["3", "c"],
+  ];
+  const pending = { "0:1": "A", "1:1": "B" };
+  assert.deepEqual(buildEdits(columns, rows, ["id"], pending, new Set([1, 2])), [
+    { key: [["id", "1"]], set: [["name", "A"]] },
+    { key: [["id", "2"]], set: [], delete: true },
+    { key: [["id", "3"]], set: [], delete: true },
+  ]);
+  assert.deepEqual(afterSave(rows, { "0:1": "A" }, new Set([1])), [
+    ["1", "A"],
+    ["3", "c"],
+  ]);
+  assert.deepEqual(withoutRows(pending, [1]), { "0:1": "A" });
 });

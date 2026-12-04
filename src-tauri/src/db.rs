@@ -188,7 +188,7 @@ impl Db {
         ran.sink.finish(ran.outcome, ran.duration_ms)
     }
 
-    /// Saves rows edited in the grid, all or nothing: one UPDATE per row by its key, in one
+    /// Saves rows edited in the grid, all or nothing: one UPDATE (or DELETE) per row by its key, in one
     /// transaction on a session of its own (a query tab's open transaction isn't involved).
     /// Each key must still match exactly one row, else nothing is saved. `dry_run` only
     /// returns the statements, for review.
@@ -203,14 +203,14 @@ impl Db {
     ) -> AppResult<EditResult> {
         let session = self.session(conn_id).await?;
         let d = session.info().kind.dialect();
-        let statements = edits.iter().map(|e| crate::sql::update_row(d, schema, table, e)).collect::<AppResult<Vec<_>>>()?;
+        let statements = edits.iter().map(|e| crate::sql::edit_row(d, schema, table, e)).collect::<AppResult<Vec<_>>>()?;
         if dry_run || edits.is_empty() {
             return Ok(EditResult { statements, saved: 0 });
         }
         if session.info().read_only {
             return Err(AppError::new("This connection is read-only").with_code("read_only"));
         }
-        // a count before each UPDATE: MySQL reports 0 affected rows for an UPDATE that
+        // a count before each statement: MySQL reports 0 affected rows for an UPDATE that
         // changes nothing, so its count can't tell a missing row
         let mut batch = String::from("BEGIN;\n");
         for (e, update) in edits.iter().zip(&statements) {
