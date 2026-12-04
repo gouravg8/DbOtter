@@ -3,7 +3,7 @@
 ![DbOtter: browsing a MySQL table, with the schema tree on the left](docs/hero.png)
 
 A fast, keyboard-first database client for **PostgreSQL**, **MySQL / MariaDB** and
-**SQLite**. **v0.0.3**
+**SQLite**. **v0.0.4**
 
 Tauri v2 + Rust backend, React + CodeMirror 6 frontend. It uses the operating system's own
 webview instead of bundling Chromium, so the app is a single ~9 MB binary.
@@ -54,6 +54,7 @@ see a release once it is published.
 - Double-click a connection to connect (a stray single click does nothing); double-click a connected one, or click its arrow, to open or close it
 - Table data: pages of 100 rows by default (50 to 5,000 in Settings), sort by clicking a header, filters (column, operator, value) plus a raw `WHERE` condition, exact count on demand
 - Structure: columns (type, nullable, default, primary key, comment), indexes with definitions and sizes, constraints, view definitions, table size
+- Copy structure (Structure view, or right-click a table in the sidebar): the `CREATE TABLE` with its constraints, indexes and comments, or the `CREATE VIEW`, in the database's own SQL
 
 **Query**
 - SQL editor: highlighting and keywords for the connection's dialect (PostgreSQL, MySQL, MariaDB, SQLite), autocomplete for schemas, tables and columns; the columns of the tables a statement uses (FROM, JOIN, UPDATE, INTO, aliases) come first, no `table.` needed
@@ -62,7 +63,8 @@ see a release once it is published.
 
 **Edit data**
 - Double-click a cell (or F2, or `i` with vim keys) to edit it, in a table tab or in a query result that is `SELECT *` or plain columns from one table; right-click for Set to NULL and Undo change
-- Changed cells stay highlighted and nothing is written until **Review & save**, which shows the `UPDATE`s and runs them in one transaction on a session of its own
+- Delete rows: select them (click the row numbers) and press Delete, or right-click → Delete rows; they show struck through until saved, and Delete again undoes it
+- Changed cells stay highlighted and nothing is written until **Review & save**, which shows the `UPDATE`s and `DELETE`s and runs them in one transaction on a session of its own
 - Rows are found by their primary key as loaded: if one was deleted or its key changed meanwhile, nothing is saved
 - Tables without a primary key, views, computed or aliased result columns, generated and binary columns, and read-only connections can't be edited; paging, sorting, re-running or closing the tab asks before dropping unsaved changes
 
@@ -242,7 +244,7 @@ v0.0.2 lets you reach any database, change data safely, and get data out.
    connections (reads only are retried, never writes); a PgBouncer mode without prepared
    statements, so transaction poolers such as Supabase's port 6543 work; a clear "connection
    lost" state.
-3. ✅ **Edit data with a review step** (editing cells; adding and deleting rows still to come): edit cells, add and delete rows (tables with a primary
+3. ✅ **Edit data with a review step** (editing cells and deleting rows; adding rows still to come): edit cells, add and delete rows (tables with a primary
    key). Changes stay pending and highlighted until you review the generated SQL and commit
    them in one transaction; discard drops them all.
 4. ✅ **Production safety**: read-only connections (refused in the app and opened as read-only
